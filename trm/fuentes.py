@@ -187,3 +187,20 @@ def filtro_escala(s, factor=3.0):
         else:
             last = x
     return pd.Series(vals, index=s.index, name=s.name)
+
+
+# ---------------------------------------------------------------------------
+# IPC mensual de Colombia y EE. UU. (OCDE). Solo para la vista "ajustada por inflación" de la página;
+# el modelo de pronóstico no lo usa.
+# ---------------------------------------------------------------------------
+def ipc_ocde(start="1990-01"):
+    url = "https://sdmx.oecd.org/public/rest/data/OECD.SDD.TPS,DSD_PRICES@DF_PRICES_ALL,/COL+USA.M.N.CPI.IX._T.N._Z"
+    r = requests.get(url, params={"startPeriod": start, "dimensionAtObservation": "AllDimensions"},
+                     headers={**HEADERS, "Accept": "application/vnd.sdmx.data+csv; charset=utf-8"}, timeout=180)
+    if r.status_code != 200:
+        raise FuenteRechazo(f"HTTP {r.status_code} en OCDE | respuesta: {' '.join(r.text[:300].split())}")
+    d = pd.read_csv(io.StringIO(r.text))
+    p = d.pivot_table(index="TIME_PERIOD", columns="REF_AREA", values="OBS_VALUE").sort_index()
+    p.index = pd.to_datetime(p.index)
+    p.index.name = "mes"
+    return p.rename(columns={"COL": "col", "USA": "usa"})[["col", "usa"]]

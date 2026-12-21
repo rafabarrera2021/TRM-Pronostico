@@ -46,6 +46,14 @@ def actualizar_datos(alertas):
         except Exception as e:  # una fuente caída no detiene el resto; si eso impide pronosticar,
             # el error se reporta más adelante (con nivel "error")
             alertas.append({"nivel": "advertencia", "msg": f"No se pudo actualizar {nombre}: {type(e).__name__}: {str(e)[:300]}"})
+    try:
+        ipc = fuentes.ipc_ocde()
+        if len(ipc) > 400 and ipc.index.max() >= hoy - pd.Timedelta(days=150):
+            ipc.to_csv(DATA / "ipc_mensual.csv")
+        else:
+            raise RuntimeError(f"respuesta incompleta ({len(ipc)} meses, último {ipc.index.max():%Y-%m})")
+    except Exception as e:   # solo afecta la vista ajustada por inflación
+        alertas.append({"nivel": "info", "msg": f"No se pudo actualizar el IPC de la OCDE (vista ajustada por inflación): {type(e).__name__}: {str(e)[:200]}"})
     for r in revisiones:
         if r["columna"].endswith("_hora_dato"):
             continue

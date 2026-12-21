@@ -35,6 +35,29 @@ def _metricas(df, col_r="r", col_ridge="pred_ridge", col_ar1="pred_ar1"):
             "rmse_rw": rm(0 * y), "dir_ridge": hit(d[col_ridge].values), "dir_ar1": hit(d[col_ar1].values)}
 
 
+def _ipc_relativo(dias):
+    """Factor IPC_EEUU/IPC_Colombia por día, normalizado a 1 en el último mes con ambos datos.
+    Si aún no hay datos de IPC, devuelve vacío y la página solo ofrece la serie nominal."""
+    p = DATA / "ipc_mensual.csv"
+    if not p.exists():
+        return {}
+    ipc = almacen.leer(p)[["col", "usa"]].astype(float).dropna()
+    if ipc.empty:
+        return {}
+    # Interpolación log-lineal diaria entre meses (el índice mensual se ubica a mitad de mes)
+    mid = ipc.index + pd.Timedelta(days=14)
+    ratio = np.log(ipc["usa"].values) - np.log(ipc["col"].values)
+    s = pd.Series(ratio, index=mid)
+    full = s.reindex(s.index.union(dias)).interpolate(method="time").reindex(dias)
+    ultimo_mes = ipc.index.max()
+    full = full.ffill()                    # después del último IPC: se mantiene el último factor
+    full = full.bfill()                    # antes del primer IPC (no debería ocurrir desde 1991)
+    factor = np.exp(full - s.iloc[-1])
+    return {"factor_real": [round(x, 6) for x in factor.values],
+            "ipc_hasta": ultimo_mes.strftime("%Y-%m"),
+            "ipc_desde": ipc.index.min().strftime("%Y-%m")}
+
+
 def generar():
     reg = almacen.leer(DATA / "registro_pronosticos.csv")
     calib = almacen.leer(DATA / "calibracion.csv")
@@ -107,6 +130,13 @@ def generar():
                "ultima_trm": (_pesos(float(trm["trm_vigente"].iloc[-1])) if not trm.empty else "—"),
                "ultima_trm_fecha": (_fecha_larga(trm.index.max()) if not trm.empty else "—")}
     DOCS.mkdir(parents=True, exist_ok=True)
+    if not trm.empty:
+        v = trm["trm_vigente"].astype(float).sort_index()
+        dias = pd.date_range(v.index.min(), v.index.max())
+        v = v.reindex(dias).ffill()
+        hist_json = {"inicio": dias[0].date().isoformat(), "trm": [round(x, 2) for x in v.values]}
+        hist_json.update(_ipc_relativo(dias))
+        (DOCS / "trm_historica.json").write_text(json.dumps(hist_json, separators=(",", ":")), encoding="utf-8")
     (DOCS / "index.html").write_text(PLANTILLA.replace("__DATOS__", json.dumps(payload, ensure_ascii=False)), encoding="utf-8")
 
 
@@ -147,7 +177,19 @@ PLANTILLA = r"""<!DOCTYPE html>
   .alert:last-child { border-bottom:none; }
   .badge { flex:0 0 auto; font-size:.75rem; font-weight:700; padding:2px 8px; border-radius:999px; border:1px solid currentColor; }
   .b-error { color: var(--critical); } .b-advertencia { color: #b37a00; } .b-info { color: var(--info); } .b-ok { color: var(--good); }
-  .chart { width:100%; height:360px; }
+  .chart { width:100%; height:360px; } .chart.alto { height:440px; }
+  .controles { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-bottom:10px; font-size:.9rem; }
+  .controles input[type=date] { font:inherit; padding:4px 6px; border:1px solid var(--border); border-radius:6px; background:var(--surface-0); color:var(--text-primary); }
+  .controles button, .segmento button { font:inherit; font-size:.85rem; padding:4px 10px; border:1px solid var(--border); border-radius:6px; background:var(--surface-0); color:var(--text-primary); cursor:pointer; }
+  .controles button:hover { border-color: var(--series-1); }
+  .segmento { display:inline-flex; } .segmento button { border-radius:0; } .segmento button:first-child { border-radius:6px 0 0 6px; } .segmento button:last-child { border-radius:0 6px 6px 0; border-left:none; }
+  .segmento button[aria-pressed=true] { background: var(--series-1); color:#fff; border-color: var(--series-1); }
+  .segmento button:disabled { opacity:.45; cursor:not-allowed; }
+  button.enlace { border:none; background:none; color: var(--series-1); text-decoration: underline; padding:0; }
+  .botones { display:inline-flex; flex-wrap:wrap; gap:6px; }
+  .resumen { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:8px; margin:6px 0 10px; }
+  .resumen > div { background: var(--surface-0); border:1px solid var(--border); border-radius:8px; padding:8px 10px; }
+  .resumen .k { color: var(--text-secondary); font-size:.78rem; } .resumen .v { font-weight:700; font-variant-numeric: tabular-nums; } .resumen .f { color: var(--text-secondary); font-size:.78rem; }
   details summary { cursor:pointer; color: var(--text-secondary); font-size:.9rem; margin-top:8px; }
   @media (max-width: 720px) { .hero { grid-template-columns: 1fr; } .hero .big { font-size: 2.1rem; } }
 </style>
@@ -164,6 +206,28 @@ PLANTILLA = r"""<!DOCTYPE html>
     <div id="g1" class="chart" role="img" aria-label="TRM real y pronósticos con intervalos"></div>
     <p class="muted">Cada pronóstico se marca con un punto naranja: el tramo grueso es el intervalo del 80% y la línea delgada, el del 95%. Pasa el cursor sobre un punto para ver los valores.</p>
     <details><summary>Ver como tabla</summary><div id="t1"></div></details>
+  </section>
+
+  <section class="card">
+    <h2>Historia de la TRM</h2>
+    <div class="controles">
+      <label>Desde <input type="date" id="h_desde"></label>
+      <label>Hasta <input type="date" id="h_hasta"></label>
+      <span class="botones" id="h_botones">
+        <button data-r="1M">1 mes</button><button data-r="6M">6 meses</button><button data-r="1A">1 año</button>
+        <button data-r="5A">5 años</button><button data-r="2000">Desde 2000</button><button data-r="todo">Todo</button>
+      </span>
+    </div>
+    <div class="controles">
+      <span class="segmento" id="h_tipo" role="radiogroup" aria-label="Tipo de serie">
+        <button data-t="nominal" aria-pressed="true">Nominal</button><button data-t="real" aria-pressed="false" id="h_real_btn">Ajustada por inflación</button>
+      </span>
+      <label><input type="checkbox" id="h_log"> Escala logarítmica</label>
+      <button id="h_csv" class="enlace">Descargar ventana (CSV)</button>
+    </div>
+    <div id="h_resumen" class="resumen"></div>
+    <div id="g3" class="chart alto" role="img" aria-label="Historia completa de la TRM"></div>
+    <p class="muted" id="h_nota"></p>
   </section>
 
   <section class="card">
@@ -197,6 +261,8 @@ Plotly.register({moduleType: 'locale', name: 'es', dictionary: {}, format: {
   shortMonths: ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'],
   date: '%d/%m/%Y', decimal: ',', thousands: '.'}});
 const CFG = {displayModeBar:false, responsive:true, locale:'es'};
+// Líneas guía al pasar el cursor: horizontal punteada en el valor del punto y vertical en su fecha
+const GUIA = () => ({showspikes:true, spikemode:'across', spikesnap:'hovered data', spikedash:'dot', spikethickness:1, spikecolor: css('--text-secondary')});
 const css = n => getComputedStyle(document.querySelector('.viz-root')).getPropertyValue(n).trim();
 const pct = (x, d=1) => (100*x).toFixed(d).replace('.', ',') + '%';
 const num = (x, d=2) => x.toLocaleString('es-CO', {minimumFractionDigits:d, maximumFractionDigits:d});
@@ -243,9 +309,9 @@ function g1() {
   ];
   Plotly.newPlot('g1', traces, {
     margin:{l:64, r:16, t:8, b:40}, paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'rgba(0,0,0,0)',
-    font:{color: text, family:'system-ui'}, hovermode:'closest', separators:',.',
-    xaxis:{gridcolor: grid, linecolor: grid}, yaxis:{gridcolor: grid, tickprefix:'$', zeroline:false},
-    legend:{orientation:'h', y:1.1, x:0}
+    font:{color: text, family:'system-ui'}, hovermode:'x', separators:',.',
+    xaxis:{gridcolor: grid, linecolor: grid, ...GUIA()}, yaxis:{gridcolor: grid, tickprefix:'$', zeroline:false, ...GUIA()},
+    legend:{orientation:'h', y:1.1, x:0}, spikedistance:-1
   }, CFG);
   // tabla accesible
   let rows = g.p_x.map((d, i) => {
@@ -304,8 +370,100 @@ function salud() {
   document.getElementById('salud').innerHTML = html;
 }
 
-g1(); marcador(); g2(); salud();
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { g1(); g2(); });
+// --- Gráfico 3: historia completa ---
+const H = {datos:null, tipo:'nominal', x:[], desde:null, hasta:null};
+const BANDA = ['1994-01-01', '1999-09-24'];
+const fmtF = d => d.toISOString().slice(0, 10);
+const fechaLarga = s => { const [y, m, d] = s.split('-'); return `${+d} ${['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][+m-1]} ${y}`; };
+const mesLargo = s => { const [y, m] = s.split('-'); return ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][+m-1] + ' de ' + y; };
+function serieH() { const h = H.datos; return H.tipo === 'real' ? h.trm.map((v, i) => v * h.factor_real[i]) : h.trm; }
+function resumenH() {
+  const y = serieH(), i0 = Math.max(0, H.x.findIndex(d => d >= H.desde)), i1 = (() => { let j = H.x.length - 1; while (j > 0 && H.x[j] > H.hasta) j--; return j; })();
+  if (i1 < i0) { document.getElementById('h_resumen').innerHTML = ''; return; }
+  let mn = i0, mx = i0;
+  for (let i = i0; i <= i1; i++) { if (y[i] < y[mn]) mn = i; if (y[i] > y[mx]) mx = i; }
+  const ch = y[i1] - y[i0], pc = ch / y[i0];
+  const caja = (k, v, f='') => `<div><div class="k">${k}</div><div class="v">${v}</div><div class="f">${f}</div></div>`;
+  document.getElementById('h_resumen').innerHTML =
+    caja('Inicio', '$' + num(y[i0]), fechaLarga(H.x[i0])) + caja('Final', '$' + num(y[i1]), fechaLarga(H.x[i1])) +
+    caja('Cambio', (ch >= 0 ? '+' : '−') + '$' + num(Math.abs(ch)), (pc >= 0 ? '+' : '−') + pct(Math.abs(pc), 1)) +
+    caja('Mínimo', '$' + num(y[mn]), fechaLarga(H.x[mn])) + caja('Máximo', '$' + num(y[mx]), fechaLarga(H.x[mx]));
+}
+function dibujarH() {
+  const text = css('--text-secondary'), grid = css('--grid'), real = H.tipo === 'real';
+  const nombre = real ? `TRM ajustada por inflación (pesos de ${mesLargo(H.datos.ipc_hasta)})` : 'TRM nominal';
+  const tr = {x: H.x, y: serieH(), type:'scatter', mode:'lines', name: nombre, line:{color: css('--series-1'), width:1.5},
+              hovertemplate: '%{x|%d %b %Y}<br>' + (real ? 'Ajustada: ' : 'TRM: ') + '$%{y:,.2f}<extra></extra>', showlegend:false};
+  const shapes = [{type:'rect', xref:'x', yref:'paper', x0:BANDA[0], x1:BANDA[1], y0:0, y1:1, fillcolor: grid, opacity:0.6, line:{width:0}, layer:'below'}];
+  const ann = [{x:'1996-11-01', yref:'paper', y:0.98, text:'Banda cambiaria', showarrow:false, font:{color:text, size:11}}];
+  Plotly.react('g3', [tr], {
+    margin:{l:64, r:16, t:8, b:40}, paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'rgba(0,0,0,0)',
+    font:{color:text, family:'system-ui'}, separators:',.', hovermode:'x', spikedistance:-1, shapes, annotations: ann,
+    xaxis:{...GUIA(), gridcolor:grid, linecolor:grid, range:[H.desde, H.hasta], rangeslider:{visible:true, thickness:0.08, bgcolor:'rgba(0,0,0,0)', bordercolor:grid}},
+    yaxis:{...GUIA(), gridcolor:grid, tickprefix:'$', tickformat:',.0f', type: document.getElementById('h_log').checked ? 'log' : 'linear', autorange:true, fixedrange:false}
+  }, CFG);
+  ajustarY();
+  document.getElementById('h_nota').innerHTML = real
+    ? `Ajustada por inflación: TRM × (IPC de EE. UU. / IPC de Colombia), expresada en pesos de ${mesLargo(H.datos.ipc_hasta)} (en ese mes coincide con la nominal). Fuente del IPC: OCDE, mensual, interpolado por día. Después de ${mesLargo(H.datos.ipc_hasta)} se usa el último IPC disponible. El IPC de EE. UU. de octubre de 2025 no existe (cierre del gobierno federal) y se interpola. Mide cuánto se encareció el dólar más allá de la diferencia de inflación entre ambos países.`
+    : `TRM oficial vigente cada día (los fines de semana y festivos repite el valor anterior). Sombreado: régimen de banda cambiaria (enero de 1994 a septiembre de 1999); antes y durante ese período el comportamiento no es comparable con la flotación libre. Valores nominales: no descuentan la inflación.`;
+}
+function ajustarY() {   // el eje vertical se ajusta a la ventana elegida
+  const y = serieH(); let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < H.x.length; i++) if (H.x[i] >= H.desde && H.x[i] <= H.hasta) { lo = Math.min(lo, y[i]); hi = Math.max(hi, y[i]); }
+  if (!isFinite(lo)) return;
+  const log = document.getElementById('h_log').checked;
+  const r = log ? [Math.log10(lo) - 0.01, Math.log10(hi) + 0.01] : [lo - (hi - lo) * 0.05 - 1, hi + (hi - lo) * 0.05 + 1];
+  Plotly.relayout('g3', {'yaxis.range': r, 'yaxis.autorange': false});
+}
+function fijarVentana(d, h, redibujar=true) {
+  const min = H.x[0], max = H.x[H.x.length - 1];
+  H.desde = d < min ? min : (d > max ? max : d); H.hasta = h > max ? max : (h < min ? min : h);
+  if (H.hasta < H.desde) [H.desde, H.hasta] = [H.hasta, H.desde];
+  document.getElementById('h_desde').value = H.desde; document.getElementById('h_hasta').value = H.hasta;
+  resumenH();
+  if (redibujar) { Plotly.relayout('g3', {'xaxis.range': [H.desde, H.hasta]}); ajustarY(); }
+}
+async function iniciarH() {
+  try { H.datos = await (await fetch('trm_historica.json', {cache:'no-cache'})).json(); }
+  catch (e) { document.getElementById('g3').innerHTML = '<p class="muted">No se pudo cargar la historia de la TRM.</p>'; return; }
+  const t0 = new Date(H.datos.inicio + 'T00:00:00Z');
+  H.x = H.datos.trm.map((_, i) => fmtF(new Date(t0.getTime() + i * 86400000)));
+  const max = H.x[H.x.length - 1];
+  ['h_desde', 'h_hasta'].forEach(id => { const el = document.getElementById(id); el.min = H.x[0]; el.max = max; });
+  if (!H.datos.factor_real) { const b = document.getElementById('h_real_btn'); b.disabled = true; b.title = 'Aún no hay datos de IPC'; }
+  H.desde = H.x[0]; H.hasta = max;
+  dibujarH(); fijarVentana(H.x[0], max, false);
+  document.getElementById('h_desde').addEventListener('change', e => fijarVentana(e.target.value, H.hasta));
+  document.getElementById('h_hasta').addEventListener('change', e => fijarVentana(H.desde, e.target.value));
+  document.querySelectorAll('#h_botones button').forEach(b => b.addEventListener('click', () => {
+    const fin = new Date(max + 'T00:00:00Z'), r = b.dataset.r, ini = new Date(fin);
+    if (r === '1M') ini.setUTCMonth(ini.getUTCMonth() - 1); else if (r === '6M') ini.setUTCMonth(ini.getUTCMonth() - 6);
+    else if (r === '1A') ini.setUTCFullYear(ini.getUTCFullYear() - 1); else if (r === '5A') ini.setUTCFullYear(ini.getUTCFullYear() - 5);
+    fijarVentana(r === 'todo' ? H.x[0] : (r === '2000' ? '2000-01-01' : fmtF(ini)), max);
+  }));
+  document.querySelectorAll('#h_tipo button').forEach(b => b.addEventListener('click', () => {
+    if (b.disabled) return; H.tipo = b.dataset.t;
+    document.querySelectorAll('#h_tipo button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    dibujarH(); resumenH();
+  }));
+  document.getElementById('h_log').addEventListener('change', () => { dibujarH(); });
+  document.getElementById('g3').on('plotly_relayout', ev => {   // arrastre en la gráfica o en la barra deslizante
+    const a = ev['xaxis.range[0]'] || (ev['xaxis.range'] && ev['xaxis.range'][0]);
+    const z = ev['xaxis.range[1]'] || (ev['xaxis.range'] && ev['xaxis.range'][1]);
+    if (a && z) { fijarVentana(String(a).slice(0, 10), String(z).slice(0, 10), false); ajustarY(); }
+    else if (ev['xaxis.autorange']) { fijarVentana(H.x[0], max, false); ajustarY(); }
+  });
+  document.getElementById('h_csv').addEventListener('click', () => {
+    const y = serieH(), filas = ['fecha,' + (H.tipo === 'real' ? 'trm_ajustada_inflacion' : 'trm_nominal')];
+    H.x.forEach((d, i) => { if (d >= H.desde && d <= H.hasta) filas.push(d + ',' + y[i].toFixed(2)); });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([filas.join('\n')], {type:'text/csv'}));
+    a.download = `trm_${H.tipo}_${H.desde}_${H.hasta}.csv`; a.click();
+  });
+}
+
+g1(); marcador(); g2(); salud(); iniciarH();
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { g1(); g2(); if (H.datos) dibujarH(); });
 </script>
 </body>
 </html>
