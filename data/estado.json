@@ -1,10 +1,15 @@
 {
-  "ejecutado_bogota": "2026-12-20 21:17",
+  "ejecutado_bogota": "2026-12-20 22:02",
   "sesion_objetivo": "2026-12-21",
   "pronostico": "ya registrado (no se modifica)",
   "salud": {
     "corr_foto_usdmxn_SP_mismo_dia": -0.289,
     "corr_foto_usdclp_SP_mismo_dia": -0.392
   },
-  "alertas": []
+  "alertas": [
+    {
+      "nivel": "error",
+      "msg": "No se pudo actualizar ptax: HTTPError: 403 Client Error: Forbidden for url: https://api.bcb.gov.br/dados/serie/bcdata.sgs.1/dados?formato=json&dataInicial=21%2F10%2F2026&dataFinal=21%2F12%2F2026"
+    }
+  ]
 }
