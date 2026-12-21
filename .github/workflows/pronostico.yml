@@ -1,0 +1,55 @@
+name: Pronóstico diario de la TRM
+
+on:
+  schedule:
+    # Horas en UTC. Bogotá = UTC-5.
+    - cron: "37 0 * * *"    # 19:37 Bogotá: ejecución principal (ya existe la foto de las 19:00)
+    - cron: "17 4 * * *"    # 23:17 Bogotá: reintento si la TRM o algún dato no estaba publicado
+    - cron: "17 11 * * *"   # 06:17 Bogotá: último reintento antes de la apertura (7:30)
+  workflow_dispatch:         # botón "Run workflow" para correrla a mano
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pronostico-trm
+  cancel-in-progress: false
+
+jobs:
+  pronostico:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Ejecutar pronóstico
+        id: ejecutar
+        continue-on-error: true
+        run: python -m trm.ejecutar
+
+      - name: Guardar datos y página
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data docs
+          if git diff --staged --quiet; then
+            echo "Sin cambios"
+          else
+            git commit -m "Pronóstico TRM $(TZ=America/Bogota date '+%Y-%m-%d %H:%M')"
+            git push
+          fi
+
+      - name: Marcar la ejecución como fallida si hubo errores
+        if: steps.ejecutar.outcome == 'failure'
+        run: |
+          echo "La ejecución reportó errores; revisa la sección 'Salud de los datos' de la página."
+          exit 1
