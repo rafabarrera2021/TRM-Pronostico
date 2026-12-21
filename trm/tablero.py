@@ -187,6 +187,30 @@ PLANTILLA = r"""<!DOCTYPE html>
   .segmento button:disabled { opacity:.45; cursor:not-allowed; }
   button.enlace { border:none; background:none; color: var(--series-1); text-decoration: underline; padding:0; }
   .botones { display:inline-flex; flex-wrap:wrap; gap:6px; }
+  .botones button[aria-pressed=true] { background: var(--series-1); color:#fff; border-color: var(--series-1); }
+  .chart.bajo { height:260px; }
+  .detalle { border-top:1px solid var(--border); margin-top:12px; padding-top:12px; }
+  .detalle-cab { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+  .detalle-cab h3 { font-size:1rem; margin:0; }
+  .campo { display:inline-flex; align-items:center; gap:6px; }
+  .fecha { position:relative; display:inline-flex; align-items:center; border:1px solid var(--border); border-radius:6px; background:var(--surface-0); }
+  .fecha input { font:inherit; width:7.2em; padding:4px 6px; border:none; background:transparent; color:var(--text-primary); }
+  .fecha input:focus { outline:none; } .fecha:focus-within { border-color: var(--series-1); }
+  .fecha input.invalida { color: var(--critical); }
+  .fecha .cal-btn { border:none; background:transparent; padding:4px 6px; cursor:pointer; color:var(--text-secondary); display:flex; }
+  .cal-pop { position:absolute; top:calc(100% + 6px); left:0; z-index:20; width:260px; background:var(--surface-1); border:1px solid var(--border);
+             border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.18); padding:10px; }
+  .cal-nav { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; gap:6px; }
+  .cal-nav button { border:none; background:none; color:var(--text-primary); cursor:pointer; font:inherit; padding:4px 6px; border-radius:6px; }
+  .cal-nav button:hover:not(:disabled) { background: var(--surface-0); }
+  .cal-nav button:disabled { opacity:.3; cursor:default; }
+  .cal-ruta { font-weight:600; } .cal-ruta button { font-weight:600; color: var(--series-1); }
+  .cal-grid { display:grid; gap:4px; } .cal-grid.c4 { grid-template-columns:repeat(4,1fr); } .cal-grid.c7 { grid-template-columns:repeat(7,1fr); }
+  .cal-grid button { font:inherit; font-size:.85rem; padding:6px 0; border:1px solid transparent; border-radius:6px; background:none; color:var(--text-primary); cursor:pointer; font-variant-numeric: tabular-nums; }
+  .cal-grid button:hover:not(:disabled) { background: var(--surface-0); border-color: var(--border); }
+  .cal-grid button:disabled { color: var(--text-secondary); opacity:.35; cursor:default; }
+  .cal-grid button.sel { background: var(--series-1); color:#fff; }
+  .cal-grid .dsem { font-size:.72rem; color:var(--text-secondary); text-align:center; padding:2px 0; }
   .resumen { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:8px; margin:6px 0 10px; }
   .resumen > div { background: var(--surface-0); border:1px solid var(--border); border-radius:8px; padding:8px 10px; }
   .resumen .k { color: var(--text-secondary); font-size:.78rem; } .resumen .v { font-weight:700; font-variant-numeric: tabular-nums; } .resumen .f { color: var(--text-secondary); font-size:.78rem; }
@@ -211,11 +235,11 @@ PLANTILLA = r"""<!DOCTYPE html>
   <section class="card">
     <h2>Historia de la TRM</h2>
     <div class="controles">
-      <label>Desde <input type="date" id="h_desde"></label>
-      <label>Hasta <input type="date" id="h_hasta"></label>
+      <span class="campo">Desde <span class="fecha" id="h_desde_box"></span></span>
+      <span class="campo">Hasta <span class="fecha" id="h_hasta_box"></span></span>
       <span class="botones" id="h_botones">
         <button data-r="1M">1 mes</button><button data-r="6M">6 meses</button><button data-r="1A">1 año</button>
-        <button data-r="5A">5 años</button><button data-r="2000">Desde 2000</button><button data-r="todo">Todo</button>
+        <button data-r="5A">5 años</button><button data-r="10A">10 años</button><button data-r="2000">Desde 2000</button><button data-r="todo">Todo</button>
       </span>
     </div>
     <div class="controles">
@@ -227,6 +251,17 @@ PLANTILLA = r"""<!DOCTYPE html>
     </div>
     <div id="h_resumen" class="resumen"></div>
     <div id="g3" class="chart alto" role="img" aria-label="Historia completa de la TRM"></div>
+    <div class="detalle">
+      <div class="detalle-cab">
+        <h3>Detalle reciente</h3>
+        <span class="segmento" id="d_rango" role="radiogroup" aria-label="Ventana del detalle reciente">
+          <button data-d="1M" aria-pressed="false">1 mes</button><button data-d="3M" aria-pressed="true">3 meses</button><button data-d="anio" aria-pressed="false">Año en curso</button>
+        </span>
+        <span class="muted" id="d_resumen"></span>
+      </div>
+      <div id="g4" class="chart bajo" role="img" aria-label="Detalle de la TRM en las últimas semanas"></div>
+      <p class="muted">Este panel muestra siempre el período más reciente, sin importar la ventana elegida arriba, y sigue la vista nominal o ajustada.</p>
+    </div>
     <p class="muted" id="h_nota"></p>
   </section>
 
@@ -370,6 +405,96 @@ function salud() {
   document.getElementById('salud').innerHTML = html;
 }
 
+// --- Selector de fechas propio, por niveles: años -> meses -> días ---
+const MESES_C = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+const ICONO_CAL = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
+const isoAdmy = iso => { const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; };
+function dmyAIso(txt) {
+  const m = txt.trim().match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
+  if (!m) return null;
+  const [d, mo, y] = [+m[1], +m[2], +m[3]];
+  const f = new Date(Date.UTC(y, mo - 1, d));
+  if (f.getUTCFullYear() !== y || f.getUTCMonth() !== mo - 1 || f.getUTCDate() !== d) return null;
+  return f.toISOString().slice(0, 10);
+}
+function SelectorFecha(boxId, etiqueta, alElegir) {
+  const box = document.getElementById(boxId);
+  box.innerHTML = `<input type="text" inputmode="numeric" placeholder="dd/mm/aaaa" aria-label="${etiqueta}"><button class="cal-btn" type="button" aria-label="Abrir calendario (${etiqueta})" aria-expanded="false">${ICONO_CAL}</button><div class="cal-pop" hidden role="dialog" aria-label="Calendario"></div>`;
+  const input = box.querySelector('input'), btn = box.querySelector('.cal-btn'), pop = box.querySelector('.cal-pop');
+  const S = {valor:null, min:null, max:null, nivel:'anios', anio:null, mes:null};
+  const enRango = iso => iso >= S.min && iso <= S.max;
+  const fin = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const iso = (y, m, d) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  function render() {
+    const yMin = +S.min.slice(0, 4), yMax = +S.max.slice(0, 4);
+    let nav = '', grid = '';
+    if (S.nivel === 'anios') {
+      nav = `<span class="cal-ruta">Elige un año</span>`;
+      let b = '';
+      for (let y = yMin; y <= yMax; y++) b += `<button data-y="${y}" class="${S.valor && +S.valor.slice(0,4) === y ? 'sel' : ''}">${y}</button>`;
+      grid = `<div class="cal-grid c4">${b}</div>`;
+    } else if (S.nivel === 'meses') {
+      nav = `<button data-a="prev" ${S.anio <= yMin ? 'disabled' : ''} aria-label="Año anterior">‹</button>
+             <span class="cal-ruta"><button data-a="anios" title="Ver todos los años">${S.anio}</button></span>
+             <button data-a="next" ${S.anio >= yMax ? 'disabled' : ''} aria-label="Año siguiente">›</button>`;
+      grid = '<div class="cal-grid c4">' + MESES_C.map((n, m) => {
+        const dis = iso(S.anio, m, fin(S.anio, m)) < S.min || iso(S.anio, m, 1) > S.max;
+        const sel = S.valor && S.valor.slice(0, 7) === iso(S.anio, m, 1).slice(0, 7);
+        return `<button data-m="${m}" ${dis ? 'disabled' : ''} class="${sel ? 'sel' : ''}">${n}</button>`;
+      }).join('') + '</div>';
+    } else {
+      const primero = iso(S.anio, S.mes, 1), ultimo = iso(S.anio, S.mes, fin(S.anio, S.mes));
+      nav = `<button data-a="prev" ${primero <= S.min ? 'disabled' : ''} aria-label="Mes anterior">‹</button>
+             <span class="cal-ruta"><button data-a="anios" title="Ver todos los años">${S.anio}</button> › <button data-a="meses" title="Ver los meses de ${S.anio}">${MESES_C[S.mes]}</button></span>
+             <button data-a="next" ${ultimo >= S.max ? 'disabled' : ''} aria-label="Mes siguiente">›</button>`;
+      const off = (new Date(Date.UTC(S.anio, S.mes, 1)).getUTCDay() + 6) % 7;   // semana desde el lunes
+      let b = ['lu','ma','mi','ju','vi','sá','do'].map(d => `<span class="dsem">${d}</span>`).join('') + '<span></span>'.repeat(off);
+      for (let d = 1; d <= fin(S.anio, S.mes); d++) {
+        const f = iso(S.anio, S.mes, d);
+        b += `<button data-d="${d}" ${enRango(f) ? '' : 'disabled'} class="${S.valor === f ? 'sel' : ''}">${d}</button>`;
+      }
+      grid = `<div class="cal-grid c7">${b}</div>`;
+    }
+    pop.innerHTML = `<div class="cal-nav">${nav}</div>${grid}`;
+  }
+  function abrir() {
+    const v = S.valor || S.max;
+    S.anio = +v.slice(0, 4); S.mes = +v.slice(5, 7) - 1; S.nivel = 'dias';
+    render(); pop.hidden = false; btn.setAttribute('aria-expanded', 'true');
+  }
+  function cerrar() { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+  btn.addEventListener('click', e => { e.stopPropagation(); pop.hidden ? abrir() : cerrar(); });
+  pop.addEventListener('click', e => {
+    e.stopPropagation();
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    if (b.dataset.y) { S.anio = +b.dataset.y; S.nivel = 'meses'; }
+    else if (b.dataset.m) { S.mes = +b.dataset.m; S.nivel = 'dias'; }
+    else if (b.dataset.d) { const f = iso(S.anio, S.mes, +b.dataset.d); cerrar(); alElegir(f); return; }
+    else if (b.dataset.a === 'anios') S.nivel = 'anios';
+    else if (b.dataset.a === 'meses') S.nivel = 'meses';
+    else if (b.dataset.a === 'prev' || b.dataset.a === 'next') {
+      const k = b.dataset.a === 'prev' ? -1 : 1;
+      if (S.nivel === 'meses') S.anio += k;
+      else { S.mes += k; if (S.mes < 0) { S.mes = 11; S.anio--; } if (S.mes > 11) { S.mes = 0; S.anio++; } }
+    }
+    render();
+  });
+  document.addEventListener('click', e => { if (!box.contains(e.target)) cerrar(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrar(); });
+  const confirmarTexto = () => {
+    const f = dmyAIso(input.value);
+    if (!f) { input.classList.add('invalida'); return; }
+    input.classList.remove('invalida'); alElegir(f);
+  };
+  input.addEventListener('change', confirmarTexto);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); confirmarTexto(); } });
+  return {
+    set(v) { S.valor = v; input.value = isoAdmy(v); input.classList.remove('invalida'); },
+    rango(a, b) { S.min = a; S.max = b; },
+    get valor() { return S.valor; }
+  };
+}
+
 // --- Gráfico 3: historia completa ---
 const H = {datos:null, tipo:'nominal', x:[], desde:null, hasta:null};
 const BANDA = ['1994-01-01', '1999-09-24'];
@@ -407,6 +532,28 @@ function dibujarH() {
     ? `Ajustada por inflación: TRM × (IPC de EE. UU. / IPC de Colombia), expresada en pesos de ${mesLargo(H.datos.ipc_hasta)} (en ese mes coincide con la nominal). Fuente del IPC: OCDE, mensual, interpolado por día. Después de ${mesLargo(H.datos.ipc_hasta)} se usa el último IPC disponible. El IPC de EE. UU. de octubre de 2025 no existe (cierre del gobierno federal) y se interpola. Mide cuánto se encareció el dólar más allá de la diferencia de inflación entre ambos países.`
     : `TRM oficial vigente cada día (los fines de semana y festivos repite el valor anterior). Sombreado: régimen de banda cambiaria (enero de 1994 a septiembre de 1999); antes y durante ese período el comportamiento no es comparable con la flotación libre. Valores nominales: no descuentan la inflación.`;
 }
+const DET = {rango:'3M'};
+function dibujarDetalle() {
+  const max = H.x[H.x.length - 1], fin = new Date(max + 'T00:00:00Z'), ini = new Date(fin);
+  if (DET.rango === '1M') ini.setUTCMonth(ini.getUTCMonth() - 1);
+  else if (DET.rango === '3M') ini.setUTCMonth(ini.getUTCMonth() - 3);
+  else ini.setUTCMonth(0, 1);
+  const desde = fmtF(ini), y = serieH(), real = H.tipo === 'real';
+  const i0 = H.x.findIndex(d => d >= desde), xs = H.x.slice(i0), ys = y.slice(i0);
+  const lo = Math.min(...ys), hi = Math.max(...ys), pad = (hi - lo) * 0.08 + 1;
+  const text = css('--text-secondary'), grid = css('--grid');
+  Plotly.react('g4', [{x: xs, y: ys, type:'scatter', mode:'lines+markers', line:{color: css('--series-1'), width:2},
+      marker:{size:4, color: css('--series-1')}, showlegend:false,
+      hovertemplate: '%{x|%d %b %Y}<br>' + (real ? 'Ajustada: ' : 'TRM: ') + '$%{y:,.2f}<extra></extra>'}], {
+    margin:{l:64, r:16, t:8, b:36}, paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'rgba(0,0,0,0)',
+    font:{color:text, family:'system-ui'}, separators:',.', hovermode:'x', spikedistance:-1,
+    xaxis:{...GUIA(), gridcolor:grid, linecolor:grid},
+    yaxis:{...GUIA(), gridcolor:grid, tickprefix:'$', tickformat:',.0f', range:[lo - pad, hi + pad]}
+  }, CFG);
+  const ch = ys[ys.length - 1] - ys[0], pc = ch / ys[0];
+  document.getElementById('d_resumen').textContent =
+    `Último dato: $${num(ys[ys.length - 1])} (${fechaLarga(xs[xs.length - 1])}) · cambio en la ventana: ${ch >= 0 ? '+' : '−'}$${num(Math.abs(ch))} (${pc >= 0 ? '+' : '−'}${pct(Math.abs(pc), 1)})`;
+}
 function ajustarY() {   // el eje vertical se ajusta a la ventana elegida
   const y = serieH(); let lo = Infinity, hi = -Infinity;
   for (let i = 0; i < H.x.length; i++) if (H.x[i] >= H.desde && H.x[i] <= H.hasta) { lo = Math.min(lo, y[i]); hi = Math.max(hi, y[i]); }
@@ -415,11 +562,15 @@ function ajustarY() {   // el eje vertical se ajusta a la ventana elegida
   const r = log ? [Math.log10(lo) - 0.01, Math.log10(hi) + 0.01] : [lo - (hi - lo) * 0.05 - 1, hi + (hi - lo) * 0.05 + 1];
   Plotly.relayout('g3', {'yaxis.range': r, 'yaxis.autorange': false});
 }
-function fijarVentana(d, h, redibujar=true) {
+function marcarBoton(r) {
+  document.querySelectorAll('#h_botones button').forEach(b => b.setAttribute('aria-pressed', b.dataset.r === r ? 'true' : 'false'));
+}
+function fijarVentana(d, h, redibujar=true, boton=null) {
   const min = H.x[0], max = H.x[H.x.length - 1];
   H.desde = d < min ? min : (d > max ? max : d); H.hasta = h > max ? max : (h < min ? min : h);
   if (H.hasta < H.desde) [H.desde, H.hasta] = [H.hasta, H.desde];
-  document.getElementById('h_desde').value = H.desde; document.getElementById('h_hasta').value = H.hasta;
+  H.selDesde.set(H.desde); H.selHasta.set(H.hasta);
+  marcarBoton(boton);   // un cambio manual (fechas o arrastre) desmarca el botón
   resumenH();
   if (redibujar) { Plotly.relayout('g3', {'xaxis.range': [H.desde, H.hasta]}); ajustarY(); }
 }
@@ -429,28 +580,39 @@ async function iniciarH() {
   const t0 = new Date(H.datos.inicio + 'T00:00:00Z');
   H.x = H.datos.trm.map((_, i) => fmtF(new Date(t0.getTime() + i * 86400000)));
   const max = H.x[H.x.length - 1];
-  ['h_desde', 'h_hasta'].forEach(id => { const el = document.getElementById(id); el.min = H.x[0]; el.max = max; });
+  H.selDesde = SelectorFecha('h_desde_box', 'Fecha desde', f => fijarVentana(f, H.hasta));
+  H.selHasta = SelectorFecha('h_hasta_box', 'Fecha hasta', f => fijarVentana(H.desde, f));
+  H.selDesde.rango(H.x[0], max); H.selHasta.rango(H.x[0], max);
   if (!H.datos.factor_real) { const b = document.getElementById('h_real_btn'); b.disabled = true; b.title = 'Aún no hay datos de IPC'; }
   H.desde = H.x[0]; H.hasta = max;
-  dibujarH(); fijarVentana(H.x[0], max, false);
-  document.getElementById('h_desde').addEventListener('change', e => fijarVentana(e.target.value, H.hasta));
-  document.getElementById('h_hasta').addEventListener('change', e => fijarVentana(H.desde, e.target.value));
+  dibujarH(); fijarVentana(H.x[0], max, false, 'todo');
   document.querySelectorAll('#h_botones button').forEach(b => b.addEventListener('click', () => {
     const fin = new Date(max + 'T00:00:00Z'), r = b.dataset.r, ini = new Date(fin);
     if (r === '1M') ini.setUTCMonth(ini.getUTCMonth() - 1); else if (r === '6M') ini.setUTCMonth(ini.getUTCMonth() - 6);
     else if (r === '1A') ini.setUTCFullYear(ini.getUTCFullYear() - 1); else if (r === '5A') ini.setUTCFullYear(ini.getUTCFullYear() - 5);
-    fijarVentana(r === 'todo' ? H.x[0] : (r === '2000' ? '2000-01-01' : fmtF(ini)), max);
+    else if (r === '10A') ini.setUTCFullYear(ini.getUTCFullYear() - 10);
+    fijarVentana(r === 'todo' ? H.x[0] : (r === '2000' ? '2000-01-01' : fmtF(ini)), max, true, r);
   }));
   document.querySelectorAll('#h_tipo button').forEach(b => b.addEventListener('click', () => {
     if (b.disabled) return; H.tipo = b.dataset.t;
     document.querySelectorAll('#h_tipo button').forEach(x => x.setAttribute('aria-pressed', x === b));
-    dibujarH(); resumenH();
+    dibujarH(); resumenH(); dibujarDetalle();
   }));
+  document.querySelectorAll('#d_rango button').forEach(b => b.addEventListener('click', () => {
+    DET.rango = b.dataset.d;
+    document.querySelectorAll('#d_rango button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    dibujarDetalle();
+  }));
+  dibujarDetalle();
   document.getElementById('h_log').addEventListener('change', () => { dibujarH(); });
   document.getElementById('g3').on('plotly_relayout', ev => {   // arrastre en la gráfica o en la barra deslizante
     const a = ev['xaxis.range[0]'] || (ev['xaxis.range'] && ev['xaxis.range'][0]);
     const z = ev['xaxis.range[1]'] || (ev['xaxis.range'] && ev['xaxis.range'][1]);
-    if (a && z) { fijarVentana(String(a).slice(0, 10), String(z).slice(0, 10), false); ajustarY(); }
+    if (a && z) {
+      const da = String(a).slice(0, 10), dz = String(z).slice(0, 10);
+      if (da === H.desde && dz === H.hasta) return;   // aviso de un cambio hecho por la propia página
+      fijarVentana(da, dz, false); ajustarY();
+    }
     else if (ev['xaxis.autorange']) { fijarVentana(H.x[0], max, false); ajustarY(); }
   });
   document.getElementById('h_csv').addEventListener('click', () => {
@@ -463,7 +625,7 @@ async function iniciarH() {
 }
 
 g1(); marcador(); g2(); salud(); iniciarH();
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { g1(); g2(); if (H.datos) dibujarH(); });
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { g1(); g2(); if (H.datos) { dibujarH(); dibujarDetalle(); } });
 </script>
 </body>
 </html>

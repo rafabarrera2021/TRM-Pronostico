@@ -76,8 +76,10 @@ en la pestaña **Actions** y se reactivan con un clic.
 
 - **Pronóstico vigente** con intervalos del 80% y del 95%.
 - **TRM reciente y pronósticos registrados.**
-- **Historia de la TRM desde 1991:** ventana elegible por día, mes y año (selectores, botones rápidos y
-  barra deslizante), resumen de la ventana (inicio, final, cambio, mínimo y máximo con fechas), escala
+- **Historia de la TRM desde 1991:** ventana elegible por día, mes y año (calendario propio por niveles
+  año → mes → día, o escribiendo dd/mm/aaaa), botones rápidos (1 mes a 10 años, desde 2000, todo; el
+  elegido queda marcado) y barra deslizante; panel de **detalle reciente** (1 mes, 3 meses o año en
+  curso) que no depende de la ventana elegida; resumen de la ventana (inicio, final, cambio, mínimo y máximo con fechas), escala
   logarítmica, sombreado de la banda cambiaria (1994-1999), descarga en CSV y vista **ajustada por
   inflación**: TRM × (IPC de EE. UU. / IPC de Colombia), en pesos del último mes con IPC. El IPC viene
   de la OCDE (`sdmx.oecd.org`) y solo se usa en esta vista; el modelo no lo usa.
