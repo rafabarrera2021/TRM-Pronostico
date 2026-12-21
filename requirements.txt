@@ -1,0 +1,10 @@
+# Versiones exactas con las que se probó la herramienta
+numpy==2.5.3
+pandas==3.0.5
+scipy==1.18.1
+scikit-learn==1.9.1
+arch==9.0.0
+yfinance==1.9.0
+holidays==0.111
+requests==2.34.2
+certifi==2026.11.20
