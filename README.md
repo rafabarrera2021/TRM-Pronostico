@@ -60,6 +60,13 @@ en la pestaña **Actions** y se reactivan con un clic.
 2. Toma la **foto de las 7:00 p.m.** de USD/MXN y USD/CLP desde las barras horarias de Yahoo. Así no
    depende de cómo Yahoo fecha sus barras diarias, que cambió sin aviso en el pasado.
 3. Completa el registro del pronóstico anterior con la TRM real.
+   - **USD/BRL (PTAX):** si el servicio principal del Banco Central de Brasil rechaza la conexión, intenta
+     su servicio alternativo (Olinda) y solo lo acepta si coincide con los datos ya guardados. Si la
+     PTAX queda vencida (más de 3 días más vieja que la sesión previa), usa como respaldo la foto de las
+     7:00 p.m. del real en Yahoo; cada pronóstico registra qué fuente usó (columna `fuente_brl`) y la
+     página lo indica. En las pruebas, el respaldo movió el pronóstico en promedio 0,70 pesos.
+   - Ninguna variable queda congelada en silencio: si un dato es más de 3 días más viejo que la sesión
+     previa, la página lo advierte.
 4. Pronostica la próxima sesión y lo agrega a `data/registro_pronosticos.csv`. **Un pronóstico
    registrado nunca se modifica**: el código se detiene si algo intenta cambiarlo.
 5. Revisa la calidad de los datos y publica `docs/index.html`.

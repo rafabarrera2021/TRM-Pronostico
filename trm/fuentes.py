@@ -12,6 +12,9 @@ import requests
 
 from .config import HORA_FOTO, TZ, YAHOO_DIARIO, YAHOO_FOTO
 
+HEADERS = {"User-Agent": "trm-pronostico/1.0 (+https://github.com/rafabarrera2021/TRM-Pronostico)",
+           "Accept": "application/json"}
+
 # ---------------------------------------------------------------------------
 # TRM (Banco de la República, API SDMX)
 # ---------------------------------------------------------------------------
@@ -38,8 +41,9 @@ def _ca_bundle(path="/tmp/ca_bundle_banrep.pem"):
 def trm_vigente(start="1991-01-01"):
     """TRM vigente en cada día calendario."""
     r = requests.get(SDMX_TRM_URL, params={"startPeriod": start, "format": "csv"},
-                     timeout=180, verify=_ca_bundle())
-    r.raise_for_status()
+                     headers={"User-Agent": HEADERS["User-Agent"]}, timeout=180, verify=_ca_bundle())
+    if r.status_code != 200:
+        raise FuenteRechazo(f"HTTP {r.status_code} en Banrep | respuesta: {' '.join(r.text[:300].split())}")
     df = pd.read_csv(io.StringIO(r.text), usecols=["TIME_PERIOD", "OBS_VALUE"])
     s = pd.Series(df["OBS_VALUE"].values, index=pd.to_datetime(df["TIME_PERIOD"]), name="trm_vigente")
     return s.sort_index()
@@ -48,16 +52,27 @@ def trm_vigente(start="1991-01-01"):
 # ---------------------------------------------------------------------------
 # USD/BRL PTAX (Banco Central do Brasil): se mide durante la sesión colombiana del mismo día
 # ---------------------------------------------------------------------------
+class FuenteRechazo(RuntimeError):
+    """Rechazo de una fuente, con el estado HTTP y el inicio de la respuesta para diagnóstico."""
+
+
+def _get(url, **kw):
+    r = requests.get(url, headers=HEADERS, timeout=kw.pop("timeout", 120), **kw)
+    if r.status_code != 200:
+        cuerpo = " ".join(r.text[:300].split())
+        raise FuenteRechazo(f"HTTP {r.status_code} en {url.split('?')[0]} | respuesta: {cuerpo}")
+    return r
+
+
 def ptax(start="1999-01-01", end=None, pause=1.0):
+    """PTAX venta (serie SGS 1), servicio principal del Banco Central de Brasil."""
     start, end = pd.Timestamp(start), pd.Timestamp(end or pd.Timestamp.today())
-    frames = []
-    y0 = start
+    frames, y0 = [], start
     while y0 <= end:
         y1 = min(y0 + pd.DateOffset(years=10) - pd.Timedelta(days=1), end)
-        r = requests.get("https://api.bcb.gov.br/dados/serie/bcdata.sgs.1/dados",
-                         params={"formato": "json", "dataInicial": y0.strftime("%d/%m/%Y"),
-                                 "dataFinal": y1.strftime("%d/%m/%Y")}, timeout=120)
-        r.raise_for_status()
+        r = _get("https://api.bcb.gov.br/dados/serie/bcdata.sgs.1/dados",
+                 params={"formato": "json", "dataInicial": y0.strftime("%d/%m/%Y"),
+                         "dataFinal": y1.strftime("%d/%m/%Y")})
         if r.json():
             frames.append(pd.DataFrame(r.json()))
         y0 = y1 + pd.Timedelta(days=1)
@@ -65,6 +80,22 @@ def ptax(start="1999-01-01", end=None, pause=1.0):
     d = pd.concat(frames)
     s = pd.to_numeric(d["valor"]).set_axis(pd.to_datetime(d["data"], format="%d/%m/%Y")).sort_index()
     return s[~s.index.duplicated()].rename("usdbrl")
+
+
+def ptax_olinda(start, end=None):
+    """PTAX venta desde el servicio Olinda del mismo banco (ruta alternativa). Se usa solo si sus
+    valores coinciden con los ya guardados en las fechas comunes (ver ejecutar.py)."""
+    start, end = pd.Timestamp(start), pd.Timestamp(end or pd.Timestamp.today())
+    url = ("https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/"
+           "CotacaoDolarPeriodo(dataInicial=@dataInicial,dataFinalCotacao=@dataFinalCotacao)")
+    r = _get(url, params={"@dataInicial": f"'{start:%m-%d-%Y}'", "@dataFinalCotacao": f"'{end:%m-%d-%Y}'",
+                          "$format": "json"})
+    v = pd.DataFrame(r.json()["value"])
+    if v.empty:
+        return pd.Series(dtype=float, name="usdbrl")
+    v["fecha"] = pd.to_datetime(v["dataHoraCotacao"]).dt.normalize()
+    s = v.sort_values("dataHoraCotacao").groupby("fecha")["cotacaoVenda"].last()
+    return s.astype(float).rename("usdbrl")
 
 
 # ---------------------------------------------------------------------------

@@ -9,8 +9,8 @@ import pandas as pd
 
 from . import almacen, fuentes, modelo, tablero
 from .calendario import ahora_bogota, proxima_sesion, sesion_anterior
-from .config import DATA, FEATURES, HORA_FOTO, MULTIVARIATE_START
-from .datos import P, dataset, frescura, inicio_fotos
+from .config import DATA, DIAS_MAX_DATO_VIEJO, FEATURES, HORA_FOTO, MULTIVARIATE_START
+from .datos import P, dataset, frescura, fuente_brl, inicio_fotos
 
 REGISTRO = DATA / "registro_pronosticos.csv"
 CALIB = DATA / "calibracion.csv"
@@ -26,7 +26,7 @@ def actualizar_datos(alertas):
     revisiones = []
     tareas = [
         ("trm", lambda: fuentes.trm_vigente(start=desde).to_frame()),
-        ("ptax", lambda: fuentes.ptax(start=desde).to_frame()),
+        ("ptax", lambda: _ptax_con_alternativa(desde, alertas).to_frame()),
         ("eeuu", lambda: fuentes.yahoo_diario(start=desde)),
     ]
     fotos_guardadas = almacen.leer(P["fotos"])
@@ -43,8 +43,9 @@ def actualizar_datos(alertas):
             tol = 1e-6 if nombre in ("trm", "ptax") else 5e-3
             _, rev = almacen.agregar(P[nombre], nuevo, tol=tol)
             revisiones += [{**r, "serie": nombre} for r in rev]
-        except Exception as e:  # una fuente caída no detiene el resto
-            alertas.append({"nivel": "error", "msg": f"No se pudo actualizar {nombre}: {type(e).__name__}: {str(e)[:200]}"})
+        except Exception as e:  # una fuente caída no detiene el resto; si eso impide pronosticar,
+            # el error se reporta más adelante (con nivel "error")
+            alertas.append({"nivel": "advertencia", "msg": f"No se pudo actualizar {nombre}: {type(e).__name__}: {str(e)[:300]}"})
     for r in revisiones:
         if r["columna"].endswith("_hora_dato"):
             continue
@@ -65,6 +66,28 @@ def _verificar_inmutable(antes, despues):
     b = despues.loc[antes.index, COLUMNAS_PRONOSTICO].astype(str)
     if not a.equals(b):
         raise RuntimeError("Se intentó modificar un pronóstico ya registrado; no se guarda nada.")
+
+
+def _ptax_con_alternativa(desde, alertas):
+    """Servicio principal del Banco Central de Brasil; si falla, el servicio Olinda del mismo banco,
+    aceptado solo si coincide con los valores ya guardados en las fechas comunes."""
+    try:
+        return fuentes.ptax(start=desde)
+    except Exception as e1:
+        diag1 = f"{type(e1).__name__}: {str(e1)[:300]}"
+    try:
+        s = fuentes.ptax_olinda(start=desde)
+        guardado = almacen.leer(P["ptax"])["usdbrl"].astype(float)
+        comun = s.index.intersection(guardado.index)
+        if len(comun) < 5:
+            raise RuntimeError(f"Olinda devolvió solo {len(comun)} fechas comparables")
+        dif = ((s.loc[comun] / guardado.loc[comun]) - 1).abs().max()
+        if dif > 1e-4:
+            raise RuntimeError(f"Olinda difiere de la serie guardada (máx. {dif:.2%}); no se usa")
+        alertas.append({"nivel": "info", "msg": f"PTAX obtenida por la ruta alternativa (Olinda), verificada en {len(comun)} fechas. Falla del servicio principal: {diag1}"})
+        return s
+    except Exception as e2:
+        raise RuntimeError(f"Servicio principal: {diag1} || Olinda: {type(e2).__name__}: {str(e2)[:300]}")
 
 
 # ---------------------------------------------------------------------------
@@ -112,6 +135,7 @@ def pronosticar(objetivo, tardio, ahora, alertas):
     x_obj = F.loc[[objetivo]]
     if x_obj.isna().any(axis=None):
         faltan = list(x_obj.columns[x_obj.isna().iloc[0]])
+        alertas.append({"nivel": "error", "msg": f"No se pudo pronosticar la sesión {objetivo.date()}: faltan datos de {faltan}."})
         return None, f"Faltan datos para la sesión {objetivo.date()}: {faltan}"
     train = pd.concat([r, F], axis=1).dropna()
     train = train[train.index < objetivo]
@@ -143,10 +167,17 @@ def pronosticar(objetivo, tardio, ahora, alertas):
     }
     fr = frescura(objetivo)
     fila["datos_mercado_hasta"] = json.dumps(fr)
-    # Frescura: las fotos de divisas deben ser del día anterior a la sesión (o de su último día hábil)
-    for c in ("usdmxn", "usdclp"):
-        if fr.get(c) and (objetivo - pd.Timestamp(fr[c])).days > 3:
-            alertas.append({"nivel": "advertencia", "msg": f"La foto de {c} más reciente es del {fr[c]}; el pronóstico usa un dato viejo."})
+    fuente, ultima_ptax = fuente_brl(objetivo)
+    fila["fuente_brl"] = fuente
+    if fuente != "PTAX oficial":
+        alertas.append({"nivel": "advertencia", "msg": f"El real brasileño usa la foto de Yahoo de las 19:00 como respaldo (última PTAX oficial: {ultima_ptax.date()}). En las pruebas, esto mueve el pronóstico en promedio 0,70 pesos."})
+    # Antigüedad: ninguna variable debe quedar congelada en silencio
+    for c, ult in fr.items():
+        if c == "usdbrl_yahoo" or not ult:
+            continue
+        atraso = (prev - pd.Timestamp(ult)).days
+        if atraso > DIAS_MAX_DATO_VIEJO:
+            alertas.append({"nivel": "advertencia", "msg": f"El dato más reciente de {c} es del {ult}, {atraso} días antes de la sesión previa: el pronóstico usa un valor viejo."})
     return fila, None
 
 

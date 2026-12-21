@@ -25,7 +25,9 @@ YAHOO_DIARIO = {          # series de EE. UU.: fechadas por el día de negociaci
     "ust10": "^TNX",
     "wti": "CL=F",
 }
-YAHOO_FOTO = {"usdmxn": "MXN=X", "usdclp": "CLP=X"}   # divisas: foto de las 19:00
+YAHOO_FOTO = {"usdmxn": "MXN=X", "usdclp": "CLP=X", "usdbrl_yahoo": "BRL=X"}   # divisas: foto de las 19:00
+# usdbrl_yahoo solo se usa como RESPALDO si la PTAX oficial no está disponible
+DIAS_MAX_DATO_VIEJO = 3   # alerta si una variable tiene datos más viejos que la sesión previa por más de esto
 
 FEATURES = ["r_lag1", "r_lag2", "r_lag3", "r_lag4", "r_lag5", "vol20", "dias_desde_sesion_previa",
             "dow_1", "dow_2", "dow_3", "dow_4",

@@ -60,7 +60,8 @@ def generar():
                     "lo80": _pesos(row["lo80"], 0), "hi80": _pesos(row["hi80"], 0),
                     "lo95": _pesos(row["lo95"], 0), "hi95": _pesos(row["hi95"], 0),
                     "regimen": row["regimen_vol"], "generado": row["generado_bogota"],
-                    "tardio": bool(row.get("tardio", False) in (True, "True", 1))}
+                    "tardio": bool(row.get("tardio", False) in (True, "True", 1)),
+                    "fuente_brl": (row["fuente_brl"] if "fuente_brl" in row and isinstance(row["fuente_brl"], str) else "PTAX oficial")}
 
     # --- Marcador: en vivo e histórico simulado ---
     vivo = None
@@ -211,7 +212,7 @@ if (D.prox) {
       <div class="muted">Pronóstico para la sesión del <b>${p.sesion}</b> (TRM vigente desde el ${p.vigente_desde})</div>
       <div class="big">${p.ridge}</div>
       <div class="muted">Cambio frente a la sesión del ${p.sesion_prev} (${p.prev}): <b>${p.cambio}</b> · AR(1): ${p.ar1}</div>
-      <div class="muted">Régimen de volatilidad: ${p.regimen} · Generado: ${p.generado}${p.tardio ? ' · <b>generado tarde</b>' : ''}</div>
+      <div class="muted">Régimen de volatilidad: ${p.regimen} · Generado: ${p.generado}${p.tardio ? ' · <b>generado tarde</b>' : ''}${p.fuente_brl !== 'PTAX oficial' ? ' · <b>real brasileño: respaldo de Yahoo</b>' : ''}</div>
     </div><div class="ranges">
       <div><span>Intervalo del 80%</span><b>${p.lo80} – ${p.hi80}</b></div>
       <div><span>Intervalo del 95%</span><b>${p.lo95} – ${p.hi95}</b></div>
