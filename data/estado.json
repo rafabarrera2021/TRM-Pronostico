@@ -1,10 +1,15 @@
 {
-  "ejecutado_bogota": "2026-12-24 12:47",
-  "sesion_objetivo": "2026-12-24",
-  "pronostico": "ya registrado (no se modifica)",
+  "ejecutado_bogota": "2026-12-25 01:56",
+  "sesion_objetivo": "2026-12-28",
+  "pronostico": "nuevo",
   "salud": {
-    "corr_foto_usdmxn_SP_mismo_dia": -0.293,
-    "corr_foto_usdclp_SP_mismo_dia": -0.397
+    "corr_foto_usdmxn_SP_mismo_dia": -0.296,
+    "corr_foto_usdclp_SP_mismo_dia": -0.399
   },
-  "alertas": []
+  "alertas": [
+    {
+      "nivel": "advertencia",
+      "msg": "No se pudo actualizar ptax: RuntimeError: Servicio principal: JSONDecodeError: Expecting value: line 1 column 1 (char 0) || Olinda: JSONDecodeError: Expecting value: line 1 column 1 (char 0)"
+    }
+  ]
 }
