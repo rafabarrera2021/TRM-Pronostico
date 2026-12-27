@@ -1,15 +1,10 @@
 {
-  "ejecutado_bogota": "2026-12-27 01:30",
+  "ejecutado_bogota": "2026-12-27 06:10",
   "sesion_objetivo": "2026-12-28",
   "pronostico": "ya registrado (no se modifica)",
   "salud": {
     "corr_foto_usdmxn_SP_mismo_dia": -0.296,
     "corr_foto_usdclp_SP_mismo_dia": -0.399
   },
-  "alertas": [
-    {
-      "nivel": "advertencia",
-      "msg": "No se pudo actualizar trm: FuenteRechazo: HTTP 500 en Banrep | respuesta: <!doctype html><html lang=\"en\"><head><title>HTTP Status 500 – Internal Server Error</title><style type=\"text/css\">body {font-family:Tahoma,Arial,sans-serif;} h1, h2, h3, b {color:white;background-color:#525D76;} h1 {font-size:22px;} h2 {font-size:16px;} h3 {font-size:"
-    }
-  ]
+  "alertas": []
 }
