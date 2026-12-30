@@ -1,9 +1,9 @@
 {
-  "ejecutado_bogota": "2026-12-29 13:55",
-  "sesion_objetivo": "2026-12-29",
-  "pronostico": "ya registrado (no se modifica)",
+  "ejecutado_bogota": "2026-12-30 02:12",
+  "sesion_objetivo": "2026-12-30",
+  "pronostico": "nuevo",
   "salud": {
-    "corr_foto_usdmxn_SP_mismo_dia": -0.297,
+    "corr_foto_usdmxn_SP_mismo_dia": -0.295,
     "corr_foto_usdclp_SP_mismo_dia": -0.399
   },
   "alertas": []
